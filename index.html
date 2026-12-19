@@ -589,9 +589,9 @@
                     const pinchDist = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y);
 
                     setState(avgDist < 0.25 ? 'TREE' : pinchDist < 0.05 ? 'PHOTO' : 'EXPLODE');
-                } else {
-                    setState('TREE');
-                }
+                } else if (state === 'PHOTO') {
+                    setState('EXPLODE'); // hand gone: drop the zoomed photo but stay exploded
+                } // otherwise keep current state; only a fist brings the tree back
             });
 
             const cameraUtils = new Camera(video, {
