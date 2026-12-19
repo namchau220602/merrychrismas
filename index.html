@@ -114,7 +114,7 @@
         /* Camera Preview Vandiep */
         #camera-preview {
             position: absolute; top: 15px; right: 15px;
-            width: 120px; height: 90px;
+            width: min(200px, 35vw); aspect-ratio: 4 / 3; /* shrinks on phones */
             border: 2px solid rgba(255,0,0,0.5); 
             transform: scaleX(-1); opacity: 0.6; border-radius: 8px;
         }
@@ -145,13 +145,13 @@
         <div class="intro-year">— Christmas 2026 —</div>
         <h1 class="intro-title">Merry Christmas</h1>
         <p class="intro-sub">Chúc bạn một mùa Giáng sinh an lành</p>
-        <div class="chips"><span>🖐 Xòe tay</span><span>✌️ Ảnh tiếp</span><span>🤏 Phóng to</span><span>✊ Cây thông</span></div>
+        <div class="chips"><span>🖐 Xòe tay</span><span>🤏 Phóng to</span><span>✊ Cây thông</span></div>
         <button id="btnStart" onclick="startSystem()">START MAGIC</button>
         <div class="intro-note">📷 Cần bật camera để điều khiển bằng tay</div>
     </div>
     <div id="ui-layer">
         <div class="guide">
-            🖐 <b>Xòe:</b> bung &amp; vuốt ảnh &nbsp;|&nbsp; ✌️ <b>Ảnh tiếp</b> &nbsp;|&nbsp; 🤏 <b>Chụm:</b> phóng to &nbsp;|&nbsp; ✊ <b>Nắm:</b> cây thông
+            🖐 <b>Xòe:</b> bung &amp; vuốt ảnh &nbsp;|&nbsp; 🤏 <b>Chụm:</b> phóng to &nbsp;|&nbsp; ✊ <b>Nắm:</b> cây thông
         </div>
     </div>
 
@@ -159,7 +159,7 @@
 
     <div id="canvas-container"></div>
     <video class="input_video" style="display:none"></video>
-    <canvas id="camera-preview"></canvas>
+    <canvas id="camera-preview" width="320" height="240"></canvas>
 
     <script>
         // ==========================================
@@ -253,7 +253,7 @@
         let started = false;
         let selectedIndex = 0;
         const STEP = Math.PI * 2 / 5;          // angle between photos in the carousel
-        let carouselTarget = 0, prevX = null, victoryFrames = 0;
+        let carouselTarget = 0, prevX = null;
         let pendingState = 'TREE', pendingFrames = 0;
 
         // ==========================================
@@ -524,7 +524,7 @@
             ctx.shadowColor = "#FF0000"; ctx.shadowBlur = 40; 
             ctx.fillText("MERRY CHRISTMAS", 512, 130);
             const tex = new THREE.CanvasTexture(canvas);
-            const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending });
+            const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
             titleMesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 15), mat);
             titleMesh.position.set(0, 50, 0);
             scene.add(titleMesh);
@@ -542,7 +542,7 @@
             }
             sCtx.closePath(); sCtx.fill();
             const starTex = new THREE.CanvasTexture(starCanvas);
-            const starMat = new THREE.MeshBasicMaterial({ map: starTex, transparent: true, blending: THREE.AdditiveBlending });
+            const starMat = new THREE.MeshBasicMaterial({ map: starTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); // no depth: must not clip the halo when camera drifts
             starMesh = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), starMat);
             starMesh.position.set(0, CONFIG.treeHeight/2 + 2, 0);
             scene.add(starMesh);
@@ -721,7 +721,7 @@
             hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
 
             hands.onResults(results => {
-                ctx.clearRect(0,0,100,75); ctx.drawImage(results.image, 0, 0, 100, 75);
+                ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
 
                 if(results.multiHandLandmarks.length > 0) {
                     const lm = results.multiHandLandmarks[0];
@@ -729,7 +729,7 @@
                     // Swipe: rotate by how far the hand moved since last frame (unbounded → every photo reachable)
                     if (prevX !== null && state === 'EXPLODE') {
                         const dx = x - prevX;
-                        if (Math.abs(dx) > 0.003) carouselTarget += dx * 8; // deadzone ignores tremor
+                        if (Math.abs(dx) > 0.003) carouselTarget += dx * 10.4; // deadzone ignores tremor
                     }
                     prevX = x;
 
@@ -737,15 +737,6 @@
                     const d = j => Math.hypot(lm[j].x - wrist.x, lm[j].y - wrist.y);
                     const avgDist = (d(8) + d(12) + d(16) + d(20)) / 4;
                     const pinchDist = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y);
-                    const up = (tip, pip) => d(tip) > d(pip); // finger extended
-
-                    // ✌️ Peace sign: jump to the next photo (fires once per gesture)
-                    if (up(8,6) && up(12,10) && !up(16,14) && !up(20,18)) {
-                        if (++victoryFrames === 4 && state === 'EXPLODE')
-                            carouselTarget = Math.round(carouselTarget / STEP) * STEP - STEP;
-                        return;
-                    }
-                    victoryFrames = 0;
 
                     setState(avgDist < 0.25 ? 'TREE' : pinchDist < 0.05 ? 'PHOTO' : 'EXPLODE');
                 } else {
