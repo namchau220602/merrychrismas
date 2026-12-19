@@ -24,6 +24,13 @@
         #aurora::after  { top: 5%; right: 0; background: radial-gradient(#d500f9, transparent 70%); animation: drift 22s ease-in-out infinite alternate-reverse; }
         @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(15%,10%) scale(1.3); } }
 
+        /* Shooting stars */
+        .shooting { position: fixed; z-index: -1; width: 180px; height: 2px; pointer-events: none;
+                    background: linear-gradient(90deg, #fff, rgba(255,255,255,0)); border-radius: 2px;
+                    filter: drop-shadow(0 0 6px #fff); animation: shoot 1.4s ease-out forwards; }
+        @keyframes shoot { from { transform: rotate(-35deg) translateX(0); opacity: 1; }
+                           to   { transform: rotate(-35deg) translateX(-700px); opacity: 0; } }
+
         /* Personal message */
         #message {
             position: absolute; bottom: 85px; width: 100%; text-align: center; z-index: 100; pointer-events: none;
@@ -140,13 +147,6 @@
                 grd.addColorStop(1, 'rgba(0,0,0,0)');
                 ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
 
-            } else if (type === 'red_light') {
-                const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 50);
-                grd.addColorStop(0, '#FFAAAA'); 
-                grd.addColorStop(0.3, '#FF0000'); 
-                grd.addColorStop(1, 'rgba(0,0,0,0)');
-                ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
-
             } else if (type === 'soft') {
                 const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 64);
                 grd.addColorStop(0, 'rgba(255,255,255,1)');
@@ -164,17 +164,26 @@
 
         const textures = {
             gold: createCustomTexture('gold_glow'),
-            red: createCustomTexture('red_light'),
             gift: createCustomTexture('gift_red'),
             soft: createCustomTexture('soft')
+        };
+        textures.red = textures.green = textures.soft; // tinted per particle via vertex colors
+
+        // Per-particle colour palettes
+        const PALETTE = {
+            green: [0x0B6623, 0x1B8A3A, 0x2E7D32, 0x00A86B, 0x145A32],
+            red:   [0xFF1744, 0xFFD700, 0x40C4FF, 0xFF4081, 0xFFFFFF, 0xB388FF], // ornaments
+            gold:  [0xFFD700, 0xFFE9A8],
+            gift:  [0xFFFFFF]
         };
 
         // ==========================================
         // 2. SYSTEM CONFIG Vandiep
         // ==========================================
         const CONFIG = {
-            goldCount: 2000,
-            redCount: 300,
+            greenCount: 3500,
+            goldCount: 1200,
+            redCount: 350,
             giftCount: 150,
             explodeRadius: 65,  
             photoOrbitRadius: 25,
@@ -183,10 +192,10 @@
         };
 
         let scene, camera, renderer;
-        let groupGold, groupRed, groupGift; 
+        let groupGreen, groupGold, groupRed, groupGift;
         let photoMeshes = [];    
         let titleMesh, starMesh;
-        let stars, snow, ribbon, snowSpeed = [];
+        let stars, snow, ribbon, trunk, sparkles, starHalo, snowSpeed = [];
         
         let state = 'TREE'; 
         let selectedIndex = 0;
@@ -209,6 +218,7 @@
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
             container.appendChild(renderer.domElement);
 
+            groupGreen = createParticleSystem('green', CONFIG.greenCount, 2.4);
             groupGold = createParticleSystem('gold', CONFIG.goldCount, 2.0);
             groupRed = createParticleSystem('red', CONFIG.redCount, 3.5); 
             groupGift = createParticleSystem('gift', CONFIG.giftCount, 3.0); 
@@ -218,6 +228,16 @@
             createBackground();
             animate();
             typeMessages();
+            setInterval(shootingStar, 3000);
+        }
+
+        function shootingStar() {
+            const s = document.createElement('div');
+            s.className = 'shooting';
+            s.style.top = Math.random() * 40 + '%';
+            s.style.left = 50 + Math.random() * 50 + '%';
+            document.body.appendChild(s);
+            s.addEventListener('animationend', () => s.remove());
         }
 
         function makePoints(positions, size, color, opacity) {
@@ -256,6 +276,32 @@
             }
             ribbon = makePoints(rb, 1.8, 0xFFE9A8, 1);
             scene.remove(ribbon); groupGold.add(ribbon); // rotate with the tree
+
+            const base = -CONFIG.treeHeight / 2;
+
+            // Trunk
+            const tk = [];
+            for (let i = 0; i < 400; i++) {
+                const a = Math.random() * Math.PI * 2, r = Math.random() * 3.5;
+                tk.push(Math.cos(a) * r, base - Math.random() * 8, Math.sin(a) * r);
+            }
+            trunk = makePoints(tk, 2.2, 0x8B5A2B, 1);
+
+            // Snowy ground glow under the tree
+            const gd = [];
+            for (let i = 0; i < 1800; i++) {
+                const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.7) * 70;
+                gd.push(Math.cos(a) * r, base - 9 + Math.random(), Math.sin(a) * r);
+            }
+            makePoints(gd, 1.8, 0xDDEEFF, 0.5);
+
+            // Magic sparkles rising around the tree
+            const sk = [];
+            for (let i = 0; i < 250; i++) {
+                const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 30;
+                sk.push(Math.cos(a) * r, base + Math.random() * 90, Math.sin(a) * r);
+            }
+            sparkles = makePoints(sk, 1.5, 0xFFF2B0, 0.9);
         }
 
         async function typeMessages() {
@@ -270,20 +316,25 @@
             }
         }
 
+        // Tiered silhouette: 7 layers of branches, each wide at its bottom and narrow at its top
+        function treeRadius(h) {
+            const t = h / CONFIG.treeHeight, tier = (t * 7) % 1;
+            return (1 - t) * CONFIG.treeBaseRadius * (0.55 + 0.45 * (1 - tier));
+        }
+
         function createParticleSystem(type, count, size) {
             const pPositions = [];
             const pExplodeTargets = [];
             const pTreeTargets = [];
-            const sizes = []; 
-            const phases = []; 
-            
+            const phases = [];
+
             for(let i=0; i<count; i++) {
                 // --- TREE Vandiep ---
-                const h = Math.random() * CONFIG.treeHeight; 
+                const h = Math.pow(Math.random(), 0.8) * CONFIG.treeHeight; // a bit denser at the bottom
                 const y = h - CONFIG.treeHeight / 2;
-                let radiusRatio = (type === 'gold') ? Math.sqrt(Math.random()) : 0.9 + Math.random()*0.1;
-                const maxR = (1 - (h / CONFIG.treeHeight)) * CONFIG.treeBaseRadius;
-                const r = maxR * radiusRatio; 
+                // foliage fills the volume, lights/ornaments/gifts sit on the surface
+                const radiusRatio = (type === 'green') ? Math.sqrt(Math.random()) : 0.85 + Math.random()*0.15;
+                const r = treeRadius(h) * radiusRatio;
                 const theta = Math.random() * Math.PI * 2;
                 pTreeTargets.push(r * Math.cos(theta), y, r * Math.sin(theta));
 
@@ -296,41 +347,30 @@
                 const rad = CONFIG.explodeRadius * Math.cbrt(Math.random()) * radMult;
                 pExplodeTargets.push(rad * Math.sin(phi) * Math.cos(lam), rad * Math.sin(phi) * Math.sin(lam), rad * Math.cos(phi));
 
-                // --- INIT Vandiep ---
-                pPositions.push(pTreeTargets[i*3], pTreeTargets[i*3+1], pTreeTargets[i*3+2]);
-                sizes.push(size);
+                // --- INIT: start scattered so the tree assembles itself on launch ---
+                pPositions.push(pExplodeTargets[i*3], pExplodeTargets[i*3+1], pExplodeTargets[i*3+2]);
                 phases.push(Math.random() * Math.PI * 2);
             }
 
             const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.Float32BufferAttribute(pPositions, 3));
-            geo.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
-            
-            // Init colors Vandiep
-            const colors = new Float32Array(count * 3);
-            const baseColor = new THREE.Color();
-            if(type === 'gold') baseColor.setHex(0xFFD700);
-            else if(type === 'red') baseColor.setHex(0xFF0000);
-            else baseColor.setHex(0xFFFFFF);
 
+            const baseColors = new Float32Array(count * 3);
+            const c = new THREE.Color(), pal = PALETTE[type];
             for(let i=0; i<count; i++) {
-                colors[i*3] = baseColor.r;
-                colors[i*3+1] = baseColor.g;
-                colors[i*3+2] = baseColor.b;
+                c.setHex(pal[Math.floor(Math.random() * pal.length)]);
+                baseColors[i*3] = c.r; baseColors[i*3+1] = c.g; baseColors[i*3+2] = c.b;
             }
-            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-            
-            geo.userData = { 
-                tree: pTreeTargets, explode: pExplodeTargets,
-                phases: phases, baseColor: baseColor, baseSize: size
-            };
+            geo.setAttribute('color', new THREE.BufferAttribute(baseColors.slice(), 3));
+
+            geo.userData = { tree: pTreeTargets, explode: pExplodeTargets, phases, baseColors };
 
             const mat = new THREE.PointsMaterial({
                 size: size,
                 map: textures[type],
                 transparent: true, opacity: 1.0,
                 vertexColors: true, 
-                blending: (type === 'gift') ? THREE.NormalBlending : THREE.AdditiveBlending, 
+                blending: (type === 'gift' || type === 'green') ? THREE.NormalBlending : THREE.AdditiveBlending,
                 depthWrite: false,
                 sizeAttenuation: true
             });
@@ -386,19 +426,22 @@
             sCtx.closePath(); sCtx.fill();
             const starTex = new THREE.CanvasTexture(starCanvas);
             const starMat = new THREE.MeshBasicMaterial({ map: starTex, transparent: true, blending: THREE.AdditiveBlending });
-            starMesh = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), starMat);
+            starMesh = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), starMat);
             starMesh.position.set(0, CONFIG.treeHeight/2 + 2, 0);
             scene.add(starMesh);
+
+            // Halo glow behind the star
+            starHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.soft, color: 0xFFD27F,
+                transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+            starHalo.position.copy(starMesh.position);
+            scene.add(starHalo);
         }
 
         function updateParticleGroup(group, type, targetState, speed, handRotY, time) {
             const positions = group.geometry.attributes.position.array;
-            const sizes = group.geometry.attributes.size.array;
             const colors = group.geometry.attributes.color.array;
-            const phases = group.geometry.userData.phases;
-            const baseColor = group.geometry.userData.baseColor;
-            const baseSize = group.geometry.userData.baseSize;
-            
+            const { phases, baseColors } = group.geometry.userData;
+
             const targets = group.geometry.userData[targetState === 'TREE' ? 'tree' : 'explode'];
 
             // 1. Vandiep
@@ -410,44 +453,21 @@
             // 2. COLOR & SIZE Vandiep
             const count = positions.length / 3;
             
-            if (targetState === 'TREE') {
-                group.rotation.y += 0.003;
-                
-                for(let i=0; i<count; i++) {
-                    sizes[i] = baseSize;
-                    let brightness = 1.0;
-                    if(type === 'red') {
-                        // RED
-                        brightness = 0.5 + 0.5 * Math.sin(time * 3 + phases[i]);
-                    } else if(type === 'gold') {
-                        // YELLOW
-                        brightness = 0.8 + 0.4 * Math.sin(time * 10 + phases[i]);
-                    }
-                    colors[i*3]   = baseColor.r * brightness;
-                    colors[i*3+1] = baseColor.g * brightness;
-                    colors[i*3+2] = baseColor.b * brightness;
-                }
-                group.geometry.attributes.color.needsUpdate = true;
-                group.geometry.attributes.size.needsUpdate = true;
+            const isTree = targetState === 'TREE';
+            if (isTree) group.rotation.y += 0.003;
+            else group.rotation.y += (handRotY - group.rotation.y) * 0.05;
 
-            } else {
-                // EXPLODE
-                group.rotation.y += (handRotY - group.rotation.y) * 0.05;
-
-                // size, color
-                for(let i=0; i<count; i++) {
-                    sizes[i] = baseSize;
-                    let brightness = 1.0;
-                    if(type === 'gold' || type === 'red') {
-                        brightness = 0.8 + 0.5 * Math.sin(time * 4 + phases[i]);
-                    }
-                    colors[i*3]   = baseColor.r * brightness;
-                    colors[i*3+1] = baseColor.g * brightness;
-                    colors[i*3+2] = baseColor.b * brightness;
-                }
-                group.geometry.attributes.size.needsUpdate = true;
-                group.geometry.attributes.color.needsUpdate = true;
+            for(let i=0; i<count; i++) {
+                let b = 1.0;
+                if (type === 'green') b = 0.75 + 0.25 * Math.sin(time * 2 + phases[i]);          // gentle shimmer
+                else if (type === 'red') b = 0.6 + 0.4 * Math.sin(time * 3 + phases[i]);        // ornaments glint
+                else if (type === 'gold') b = isTree ? 0.8 + 0.4 * Math.sin(time * 10 + phases[i]) // fairy lights twinkle
+                                                     : 0.8 + 0.5 * Math.sin(time * 4 + phases[i]);
+                colors[i*3]   = baseColors[i*3]   * b;
+                colors[i*3+1] = baseColors[i*3+1] * b;
+                colors[i*3+2] = baseColors[i*3+2] * b;
             }
+            group.geometry.attributes.color.needsUpdate = true;
         }
 
         function animate() {
@@ -457,6 +477,7 @@
             smoothX += (handX - smoothX) * 0.08; // low-pass hand jitter
             const handRotY = (smoothX - 0.5) * 4.0;
 
+            updateParticleGroup(groupGreen, 'green', state, speed, handRotY, time);
             updateParticleGroup(groupGold, 'gold', state, speed, handRotY, time);
             updateParticleGroup(groupRed, 'red', state, speed, handRotY, time);
             updateParticleGroup(groupGift, 'gift', state, speed, handRotY, time);
@@ -471,8 +492,21 @@
                 if (sp[i*3+1] < -100) sp[i*3+1] = 100;
             }
             snow.geometry.attributes.position.needsUpdate = true;
-            ribbon.material.opacity += ((state === 'TREE' ? 1 : 0) - ribbon.material.opacity) * 0.08;
+            const treeOn = state === 'TREE' ? 1 : 0;
+            ribbon.material.opacity += (treeOn - ribbon.material.opacity) * 0.08;
             ribbon.rotation.y += 0.01; // light flows faster than the tree
+            trunk.material.opacity += (treeOn - trunk.material.opacity) * 0.08;
+            starHalo.material.opacity += (treeOn - starHalo.material.opacity) * 0.08;
+            const hs = 22 + 5 * Math.sin(time * 2);
+            starHalo.scale.set(hs, hs, 1);
+
+            const kp = sparkles.geometry.attributes.position.array;
+            for (let i = 0; i < kp.length; i += 3) {
+                kp[i+1] += 0.15;
+                if (kp[i+1] > 55) kp[i+1] = -45;
+            }
+            sparkles.geometry.attributes.position.needsUpdate = true;
+            sparkles.rotation.y += 0.004;
 
             photoMeshes.forEach((mesh, i) => {
                 if(!mesh.material.map && photoTextures[i]) {
