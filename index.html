@@ -98,7 +98,7 @@
     <div id="ui-layer">
         <div id="intro"></div>
         <div class="guide">
-            🖐 <b>Open:</b> Explode &nbsp;|&nbsp; ✊ <b>Fist:</b> Tree
+            🖐 <b>Xòe:</b> bung &amp; vuốt ảnh &nbsp;|&nbsp; ✌️ <b>Ảnh tiếp</b> &nbsp;|&nbsp; 🤏 <b>Chụm:</b> phóng to &nbsp;|&nbsp; ✊ <b>Nắm:</b> cây thông
         </div>
         <button id="btnStart" onclick="startSystem()">START MAGIC</button>
     </div>
@@ -116,6 +116,14 @@
         // ==========================================
         // ✏️ Sửa tên và lời nhắn ở đây
         const TO_NAME = "Em";
+        // Lời chúc dưới mỗi ảnh (theo thứ tự image1 → image5)
+        const CAPTIONS = [
+            "Merry Christmas, my favorite person ❤",
+            "Mong cậu luôn cười thật tươi nhé ✨",
+            "You make every winter feel warm ❄",
+            "Giáng sinh này, có tớ bên cậu 🎄",
+            "Wishing you all the joy in the world ⭐"
+        ];
         const MESSAGES = [
             `Gửi ${TO_NAME} ✨`,
             "Chúc cậu một Giáng sinh thật ấm áp",
@@ -204,7 +212,8 @@
         
         let state = 'TREE'; 
         let selectedIndex = 0;
-        let handX = 0.5, smoothX = 0.5;
+        const STEP = Math.PI * 2 / 5;          // angle between photos in the carousel
+        let carouselTarget = 0, prevX = null, victoryFrames = 0;
         let pendingState = 'TREE', pendingFrames = 0;
 
         // ==========================================
@@ -386,17 +395,21 @@
         }
 
         function createPhotos() {
-            // Polaroid-style frame: white card, rounded corners, handwritten caption at the bottom
-            const fc = document.createElement('canvas');
-            fc.width = 512; fc.height = 612;
-            const f = fc.getContext('2d');
-            f.fillStyle = '#FFFDF7';
-            f.beginPath(); f.moveTo(24,0); f.arcTo(512,0,512,612,24); f.arcTo(512,612,0,612,24);
-            f.arcTo(0,612,0,0,24); f.arcTo(0,0,512,0,24); f.fill();
-            f.fillStyle = '#C2185B'; f.textAlign = 'center';
-            f.font = '700 52px "Dancing Script", cursive';
-            f.fillText('Merry Christmas ❤', 256, 570);
-            const frameMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fc), transparent: true, side: THREE.DoubleSide });
+            // Polaroid-style frame: white card, rounded corners, handwritten wish at the bottom
+            function makeFrameMat(text) {
+                const fc = document.createElement('canvas');
+                fc.width = 512; fc.height = 612;
+                const f = fc.getContext('2d');
+                f.fillStyle = '#FFFDF7';
+                f.beginPath(); f.moveTo(24,0); f.arcTo(512,0,512,612,24); f.arcTo(512,612,0,612,24);
+                f.arcTo(0,612,0,0,24); f.arcTo(0,0,512,0,24); f.fill();
+                f.fillStyle = '#C2185B'; f.textAlign = 'center';
+                let size = 48; // shrink long wishes until they fit the card
+                do { f.font = `700 ${size}px "Dancing Script", cursive`; size -= 2; }
+                while (f.measureText(text).width > 470 && size > 22);
+                f.fillText(text, 256, 560);
+                return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fc), transparent: true, side: THREE.DoubleSide });
+            }
             const frameGeo = new THREE.PlaneGeometry(9.2, 11);
             const geo = new THREE.PlaneGeometry(8, 8);
 
@@ -409,7 +422,7 @@
             for(let i=0; i<5; i++) {
                 const mat = new THREE.MeshBasicMaterial({ map: photoTextures[i], side: THREE.DoubleSide, transparent: true });
                 const mesh = new THREE.Mesh(geo, mat);
-                const border = new THREE.Mesh(frameGeo, frameMat.clone()); // own material: depthTest is toggled per photo
+                const border = new THREE.Mesh(frameGeo, makeFrameMat(CAPTIONS[i % CAPTIONS.length]));
                 border.position.set(0, -0.9, -0.05);
                 mesh.add(border);
                 mesh.visible = false; mesh.scale.set(0,0,0);
@@ -476,7 +489,7 @@
             
             const isTree = targetState === 'TREE';
             if (isTree) group.rotation.y += 0.003;
-            else group.rotation.y += (handRotY - group.rotation.y) * 0.05;
+            else group.rotation.y += (handRotY - group.rotation.y) * 0.08;
 
             for(let i=0; i<count; i++) {
                 let b = 1.0;
@@ -495,8 +508,10 @@
             requestAnimationFrame(animate);
             const time = Date.now() * 0.001;
             const speed = 0.08;
-            smoothX += (handX - smoothX) * 0.08; // low-pass hand jitter
-            const handRotY = (smoothX - 0.5) * 4.0;
+            // Tree spins freely; when exploded, gently snap the carousel so a photo faces the camera
+            if (state === 'TREE') carouselTarget = groupGold.rotation.y;
+            else carouselTarget += (Math.round(carouselTarget / STEP) * STEP - carouselTarget) * 0.03;
+            const handRotY = carouselTarget;
 
             updateParticleGroup(groupGreen, 'green', state, speed, handRotY, time);
             updateParticleGroup(groupGold, 'gold', state, speed, handRotY, time);
@@ -615,15 +630,32 @@
 
                 if(results.multiHandLandmarks.length > 0) {
                     const lm = results.multiHandLandmarks[0];
-                    handX = lm[9].x; 
-                    const tips = [8,12,16,20]; const wrist = lm[0];
-                    let openDist = 0; tips.forEach(i => openDist += Math.hypot(lm[i].x-wrist.x, lm[i].y-wrist.y));
-                    const avgDist = openDist / 4;
+                    const x = lm[9].x;
+                    // Swipe: rotate by how far the hand moved since last frame (unbounded → every photo reachable)
+                    if (prevX !== null && state === 'EXPLODE') {
+                        const dx = x - prevX;
+                        if (Math.abs(dx) > 0.003) carouselTarget += dx * 8; // deadzone ignores tremor
+                    }
+                    prevX = x;
+
+                    const wrist = lm[0];
+                    const d = j => Math.hypot(lm[j].x - wrist.x, lm[j].y - wrist.y);
+                    const avgDist = (d(8) + d(12) + d(16) + d(20)) / 4;
                     const pinchDist = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y);
+                    const up = (tip, pip) => d(tip) > d(pip); // finger extended
+
+                    // ✌️ Peace sign: jump to the next photo (fires once per gesture)
+                    if (up(8,6) && up(12,10) && !up(16,14) && !up(20,18)) {
+                        if (++victoryFrames === 4 && state === 'EXPLODE')
+                            carouselTarget = Math.round(carouselTarget / STEP) * STEP - STEP;
+                        return;
+                    }
+                    victoryFrames = 0;
 
                     setState(avgDist < 0.25 ? 'TREE' : pinchDist < 0.05 ? 'PHOTO' : 'EXPLODE');
-                } else if (state === 'PHOTO') {
-                    setState('EXPLODE'); // hand gone: drop the zoomed photo but stay exploded
+                } else {
+                    prevX = null; // re-anchor when the hand comes back, so it doesn't jump
+                    if (state === 'PHOTO') setState('EXPLODE'); // hand gone: drop the zoomed photo but stay exploded
                 } // otherwise keep current state; only a fist brings the tree back
             });
 
